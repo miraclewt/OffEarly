@@ -357,12 +357,17 @@ function createMermaidPreviewDom(
   return host
 }
 
-/** 「把这段源码收起来」的集合：键是源码指纹，不是位置（位置每次编辑都会变）。 */
+/**
+ * 「这段源码当前展开着」的集合：键是源码指纹，不是位置（位置每次编辑都会变）。
+ *
+ * 默认**收起**——mermaid 块的主视觉是图，源码只在改图时才需要露出来。
+ * 集合为空 = 全部收起；点「展开源码」/ 光标进入 / 在收起态里敲键盘 → 加入集合。
+ */
 const MERMAID_PREVIEW_KEY = new PluginKey<Set<string>>('mermaidPreview')
 interface MermaidCollapseMeta {
   toggle: string
 }
-const NO_COLLAPSED: Set<string> = new Set()
+const NO_EXPANDED: Set<string> = new Set()
 
 /**
  * 光标是否**停在代码文本里**（= 收起状态该解除）。
@@ -408,7 +413,7 @@ const MermaidPreview = Extension.create<{ labels: MermaidPreviewLabels }>({
       new Plugin<Set<string>>({
         key,
         state: {
-          init: () => NO_COLLAPSED,
+          init: () => NO_EXPANDED,
           apply: (tr, value, oldState, newState) => {
             const meta = tr.getMeta(key) as MermaidCollapseMeta | undefined
             let next = value
@@ -421,41 +426,43 @@ const MermaidPreview = Extension.create<{ labels: MermaidPreviewLabels }>({
               // 收起时手柄已把选区挪到块外（见 widget 的 onToggle），不会留下隐形光标。
               return next
             }
-            if (next.size === 0) return next
-            // 收起只是**显示**状态：光标一进去就必须还原，否则用户能看见光标却看不见字，
+            // 展开只是**显示**状态：光标一进去就必须展开，否则用户能看见光标却看不见字，
             // 一敲键盘就在一段隐形文本里改内容——这是最不能接受的一种"顺手删代码"。
             // 而且只在**光标刚进入**时展开：如果只看「当前光标在不在块里」，那么
             // 「光标本来就在这段代码上、用户去点收起」这个最常见的操作会被下一个事务立刻撤销
             // （点完按钮浏览器还会补一个选区事务），按钮看起来完全没反应。
-            const entered: string[] = []
+            //
+            // 指纹换了也要处理：展开态下改字，旧指纹离开集合、新指纹必须继续展开；
+            // 收起态下光标挪不出去（块在文末）时，一敲键盘也必须展开（见下方 docChanged）。
+            const surviving = new Set<string>()
+            const toExpand: string[] = []
             newState.doc.descendants((node, pos) => {
               if (node.type.name !== 'codeBlock') return true
               if (!isMermaidLanguage(node.attrs.language)) return true
               const hash = shortHash(normalizeMermaidCode(node.textContent))
-              if (!next.has(hash)) return true
+              if (next.has(hash)) surviving.add(hash)
               const wasInside = caretInsideBlock(oldState.selection, pos, node.nodeSize)
               const isInside = caretInsideBlock(newState.selection, pos, node.nodeSize)
-              // 只看「光标刚进入」：块在文档末尾时挪不出去，光标会留在块内，
-              // 那种情况由**内容指纹**兜底——收起状态是按源码文本记录的，
-              // 一旦在里面改动，指纹就变了，这段代码自动恢复显示（不需要额外判断）。
-              if (isInside && !wasInside) entered.push(hash)
+              if (isInside && !wasInside) toExpand.push(hash)
+              else if (isInside && tr.docChanged) toExpand.push(hash)
               return true
             })
-            if (entered.length === 0) return next
-            const pruned = new Set(next)
-            for (const hash of entered) pruned.delete(hash)
-            return pruned
+            if (toExpand.length === 0 && surviving.size === next.size) return next
+            const remapped = new Set(surviving)
+            for (const hash of toExpand) remapped.add(hash)
+            return remapped
           },
         },
         props: {
           decorations: (state) => {
             const refs = mermaidBlockRefs(state.doc)
             if (refs.length === 0) return null
-            const collapsed = key.getState(state) ?? NO_COLLAPSED
+            const expanded = key.getState(state) ?? NO_EXPANDED
             const decorations: Decoration[] = []
             for (const ref of refs) {
               const hash = shortHash(ref.code)
-              const isCollapsed = collapsed.has(hash)
+              // 默认收起：不在展开集合里的源码一律藏起来，只留下面的图。
+              const isCollapsed = !expanded.has(hash)
               if (isCollapsed) {
                 // 节点级装饰：`display:none` 由 CSS 给（见 theme.css），
                 // 这里只负责「这段源码现在不显示」这一个事实。
