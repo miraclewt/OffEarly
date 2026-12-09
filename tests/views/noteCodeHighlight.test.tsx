@@ -2,9 +2,10 @@
 //
 // T63 · 代码着色与 mermaid 源码收放（编辑器侧）。
 //
-// 两条口径值得单独钉住：
+// 三条口径值得单独钉住：
 //  ① 着色是 inline decoration，**文档内容一个字都不能变**——它只往文字上叠样式类；
-//  ② 收起源码只是显示状态，光标一进去必须自动展开，否则用户会在一段隐形文本里打字。
+//  ② mermaid 源码**默认收起**（主视觉是图）；展开只是显示状态；
+//  ③ 光标一进入收起的块 / 在收起态里敲键盘，必须自动展开，否则会在隐形文本里打字。
 
 import { Editor } from '@tiptap/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -91,43 +92,45 @@ describe('代码着色', () => {
 describe('mermaid 源码收放', () => {
   const markdown = '```mermaid\nflowchart TD\n  A --> B\n```\n'
 
-  it('默认展开：源码在、按钮写着「收起源码」', () => {
+  it('默认收起：源码折叠、按钮写着「展开源码」', () => {
     mount(markdown)
-    expect(host.querySelector('pre.oe-mermaid-src-collapsed')).toBeNull()
+    expect(host.querySelector('pre.oe-mermaid-src-collapsed')).not.toBeNull()
 
     const toggle = host.querySelector('[data-testid="note-mermaid-toggle"]')
-    expect(toggle?.textContent).toBe('收起源码')
-    expect(toggle?.getAttribute('data-collapsed')).toBe('false')
+    expect(toggle?.textContent).toBe('展开源码')
+    expect(toggle?.getAttribute('data-collapsed')).toBe('true')
   })
 
-  it('点按钮收起源码，再点展开', () => {
+  it('点按钮展开源码，再点收起', () => {
     const instance = mount(markdown)
 
     ;(host.querySelector('[data-testid="note-mermaid-toggle"]') as HTMLElement).click()
-    expect(host.querySelector('pre.oe-mermaid-src-collapsed')).not.toBeNull()
-    expect(host.querySelector('[data-testid="note-mermaid-toggle"]')?.textContent).toBe('展开源码')
-    // 收起只是显示：文档内容照旧
+    expect(host.querySelector('pre.oe-mermaid-src-collapsed')).toBeNull()
+    expect(host.querySelector('[data-testid="note-mermaid-toggle"]')?.textContent).toBe('收起源码')
+    // 展开/收起只是显示：文档内容照旧
     expect(instance.state.doc.textContent).toContain('flowchart TD')
 
     ;(host.querySelector('[data-testid="note-mermaid-toggle"]') as HTMLElement).click()
-    expect(host.querySelector('pre.oe-mermaid-src-collapsed')).toBeNull()
+    expect(host.querySelector('pre.oe-mermaid-src-collapsed')).not.toBeNull()
   })
 
   it('光标进入被收起的代码块时自动展开', () => {
-    // 块后面有正文：收起时能把光标挪出块外，之后再走进去就该展开
+    // 开篇就是 mermaid 时初始光标已在块内；先挪到后记，再走进去才算「进入」
     const instance = mount('```mermaid\nflowchart TD\n  A --> B\n```\n\n后记\n')
-    ;(host.querySelector('[data-testid="note-mermaid-toggle"]') as HTMLElement).click()
+    expect(host.querySelector('pre.oe-mermaid-src-collapsed')).not.toBeNull()
+
+    instance.commands.setTextSelection(26)
     expect(host.querySelector('pre.oe-mermaid-src-collapsed')).not.toBeNull()
 
     instance.commands.setTextSelection(3)
     expect(host.querySelector('pre.oe-mermaid-src-collapsed')).toBeNull()
   })
 
-  it('块在文档末尾时：收起不会被立刻撤销，但一敲键盘就展开', () => {
+  it('块在文档末尾时：默认收起站得住，但一敲键盘就展开', () => {
     const instance = mount(markdown)
-    ;(host.querySelector('[data-testid="note-mermaid-toggle"]') as HTMLElement).click()
-    // 没有可挪的位置 → 光标留在块内，但收起状态必须站得住
+    // 开篇即块 → 光标停在块内，但默认收起必须站得住
     expect(host.querySelector('pre.oe-mermaid-src-collapsed')).not.toBeNull()
+    expect(instance.state.selection.from).toBeGreaterThanOrEqual(1)
 
     instance.commands.insertContent('x')
     expect(host.querySelector('pre.oe-mermaid-src-collapsed')).toBeNull()

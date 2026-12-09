@@ -222,8 +222,11 @@ test('mermaid 代码块在编辑器里渲染成图（真实 Chromium，不是 mo
   await expect(preview).toContainText('开始')
   expect(await preview.locator('svg path').count()).toBeGreaterThan(0)
 
-  // 代码本身没有被图吞掉：仍是一段可编辑的围栏代码块
-  await expect(page.getByTestId('note-editor-content')).toContainText('flowchart TD')
+  // 源码默认折叠（主视觉是图），但围栏仍在 DOM 里、可再展开编辑——没被图吞掉
+  const collapsed = page.locator('pre.oe-mermaid-src-collapsed')
+  await expect(collapsed).toHaveCount(1)
+  expect(await collapsed.evaluate((el) => el.textContent ?? '')).toContain('flowchart TD')
+  await expect(page.getByTestId('note-mermaid-toggle')).toHaveAttribute('data-collapsed', 'true')
 })
 
 test('语法写错时给一行提示，代码原样保留', async ({ page }) => {
@@ -236,9 +239,11 @@ test('语法写错时给一行提示，代码原样保留', async ({ page }) => 
 
   const preview = page.getByTestId('note-mermaid-preview')
   await expect(preview).toHaveAttribute('data-mermaid-state', 'error', { timeout: 30_000 })
-  await expect(page.getByTestId('note-editor-content')).toContainText('A -->')
+  // 默认折叠时可见区只有错误提示；源码仍在收起的围栏里
+  const collapsed = page.locator('pre.oe-mermaid-src-collapsed')
+  await expect(collapsed).toHaveCount(1)
+  expect(await collapsed.evaluate((el) => el.textContent ?? '')).toContain('A -->')
 })
-
 test('A+ 调大字号：落盘到 settings.noteFontSize，重开仍是 14', async ({ page }) => {
   await openAppWith(page, withNotebooks([{ title: '字号', content: '读起来舒服一点。' }]))
   await connectWorkspace(page, { create: false })
