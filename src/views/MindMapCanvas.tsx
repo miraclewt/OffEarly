@@ -58,6 +58,9 @@ export interface MindMapCanvasProps {
   onSelect?(id: string, point: MindMapPointerPoint): void
   /** 折叠徽标点击（T46 接线）：click 语义，pointerdown 先行拦截（不选中、不平移）。 */
   onToggleFold?(id: string): void
+  /** 折叠/展开按钮提示文案（由视图层传入译文，Canvas 不引 i18n）。 */
+  foldLabel?: string
+  unfoldLabel?: string
   /** 双击节点进入就地编辑（T46 接线）；overlay 输入框在视图层，Canvas 只外送 id。 */
   onEdit?(id: string): void
 }
@@ -90,7 +93,7 @@ function nodePaint(node: MindMapNodeView): {
 }
 
 export function MindMapCanvas(props: MindMapCanvasProps) {
-  const { model, panX, panY, zoom, selectedId, editingId, draggingId, dropTargetId, onSelect, onToggleFold, onEdit } = props
+  const { model, panX, panY, zoom, selectedId, editingId, draggingId, dropTargetId, onSelect, onToggleFold, foldLabel, unfoldLabel, onEdit } = props
   const centerY = (node: MindMapNodeView): number => node.y + node.height / 2
 
   const handleNodePointerDown = (event: ReactPointerEvent<SVGGElement>, nodeId: string): void => {
@@ -190,9 +193,12 @@ export function MindMapCanvas(props: MindMapCanvasProps) {
                   {node.text}
                 </text>
               )}
-              {node.folded && node.hasChildren ? (
+              {node.hasChildren && (node.folded || onToggleFold !== undefined) ? (
                 <g
                   data-mindmap-foldtoggle={node.id}
+                  data-mindmap-folded={node.folded ? 'true' : 'false'}
+                  role={onToggleFold === undefined ? undefined : 'button'}
+                  aria-label={onToggleFold === undefined ? undefined : (node.folded ? unfoldLabel : foldLabel)}
                   onPointerDown={handleBadgePointerDown}
                   onClick={(event) => handleBadgeClick(event, node.id)}
                   style={{ cursor: onToggleFold === undefined ? undefined : 'pointer' }}
@@ -202,7 +208,10 @@ export function MindMapCanvas(props: MindMapCanvasProps) {
                     cy={centerY(node)}
                     r={BADGE_RADIUS * currentUiScale()}
                     strokeWidth={1}
-                    style={{ fill: 'var(--oe-fill)', stroke: 'var(--oe-border)' }}
+                    style={{
+                      fill: node.folded ? 'var(--oe-fill)' : 'var(--oe-surface)',
+                      stroke: 'var(--oe-border)',
+                    }}
                   />
                   <text
                     x={node.x + node.width}
@@ -213,7 +222,7 @@ export function MindMapCanvas(props: MindMapCanvasProps) {
                     pointerEvents="none"
                     style={{ fill: 'var(--oe-text-muted)' }}
                   >
-                    {`+${node.hiddenCount}`}
+                    {node.folded ? `+${node.hiddenCount}` : '−'}
                   </text>
                 </g>
               ) : null}

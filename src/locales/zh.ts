@@ -489,6 +489,8 @@ export const zh = {
     renameNode: '重命名分支',
     foldAll: '全部折叠',
     unfoldAll: '全部展开',
+    foldNode: '折叠此分支',
+    unfoldNode: '展开此分支',
     fit: '适应画布',
     exportVisible: '仅可见区',
     exportFull: '全图',

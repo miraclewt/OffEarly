@@ -438,6 +438,8 @@ export const en: Record<MsgKey, string> = {
   'mindmap.renameNode': 'Rename branch',
   'mindmap.foldAll': 'Collapse all',
   'mindmap.unfoldAll': 'Expand all',
+  'mindmap.foldNode': 'Collapse branch',
+  'mindmap.unfoldNode': 'Expand branch',
   'mindmap.fit': 'Fit to canvas',
   'mindmap.exportVisible': 'Visible area',
   'mindmap.exportFull': 'Full map',

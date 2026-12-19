@@ -991,8 +991,18 @@ export function MindMapView(props: MindMapViewProps): ReactElement {
               draggingId={nodeDrag === null ? null : nodeDrag.nodeId}
               dropTargetId={nodeDrag === null ? null : nodeDrag.targetId}
               onSelect={handleSelect}
+              foldLabel={t('mindmap.foldNode')}
+              unfoldLabel={t('mindmap.unfoldNode')}
               onToggleFold={(nodeId) => {
-                if (selectedMap !== null) applyToggleFold(bus, vault, selectedMap.id, nodeId)
+                if (selectedMap === null) return
+                if (foldAllView) {
+                  setFoldAllView(false)
+                  if (findNode(selectedMap.root, nodeId)?.folded === true) {
+                    applyToggleFold(bus, vault, selectedMap.id, nodeId)
+                  }
+                  return
+                }
+                applyToggleFold(bus, vault, selectedMap.id, nodeId)
               }}
               onEdit={startEdit}
             />

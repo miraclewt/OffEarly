@@ -528,10 +528,62 @@ describe('T46-3 · 折叠徽标 + 指针层（拖拽平移 / 滚轮）', () => {
     expect(findNode(m.store.getVault().mindmaps[0]!.root, 'a')!.folded).toBe(false)
     m.refresh()
     expect(m.view.container.querySelector('[data-mindmap-node="a1"]')).toBeTruthy() // 子树回来
-    expect(m.view.container.querySelector('[data-mindmap-foldtoggle="a"]')).toBeNull()
+    // 展开后仍有子节点：折叠按钮切换为收起态（−），方便再次单个折叠
+    const collapseBtn = m.view.container.querySelector('[data-mindmap-foldtoggle="a"]')!
+    expect(collapseBtn).toBeTruthy()
+    expect(collapseBtn.getAttribute('data-mindmap-folded')).toBe('false')
+    expect(collapseBtn.textContent).toBe('−')
 
     fireEvent.pointerDown(m.nodeEl('a')) // badge 的 pointerdown 已拦截，节点此时仍未选中——点节点本体才吃选中
     expect(m.selected()).toBe('a')
+  })
+
+  it('展开节点点击折叠钮（−）可单独收起该节点；叶子节点不显示折叠钮', () => {
+    const m = mountT46([dragTree()])
+    // 有子节点的节点显示收起钮，叶子不显示
+    expect(m.view.container.querySelector('[data-mindmap-foldtoggle="a"]')?.textContent).toBe('−')
+    expect(m.view.container.querySelector('[data-mindmap-foldtoggle="b"]')).toBeNull()
+    expect(m.view.container.querySelector('[data-mindmap-foldtoggle="a2"]')).toBeNull()
+
+    const collapseBtn = m.view.container.querySelector('[data-mindmap-foldtoggle="a"]')!
+    fireEvent.pointerDown(collapseBtn, { pointerId: 1, clientX: 5, clientY: 5 })
+    expect(m.selected()).toBeNull()
+    expect(m.viewport.getState().panX).toBe(0)
+    fireEvent.pointerUp(collapseBtn, { pointerId: 1 })
+
+    fireEvent.click(collapseBtn)
+    expect(m.bus.undoDepth()).toBe(1)
+    expect(findNode(m.store.getVault().mindmaps[0]!.root, 'a')!.folded).toBe(true)
+    expect(findNode(m.store.getVault().mindmaps[0]!.root, 'root1')!.folded).toBe(false)
+    m.refresh()
+    expect(m.view.container.querySelector('[data-mindmap-node="a1"]')).toBeNull()
+    expect(m.view.container.querySelector('[data-mindmap-node="b"]')).toBeTruthy()
+    const expandBadge = m.view.container.querySelector('[data-mindmap-foldtoggle="a"]')!
+    expect(expandBadge.getAttribute('data-mindmap-folded')).toBe('true')
+    expect(expandBadge.textContent).toBe('+3')
+  })
+
+  it('全部折叠态下点击根节点的 +N 徽标会退出全部折叠，并保留单个节点的折叠态', () => {
+    const m = mountT46([dragTree()])
+    // 先单独折叠分支 a
+    fireEvent.click(m.view.container.querySelector('[data-mindmap-foldtoggle="a"]')!)
+    m.refresh()
+    expect(findNode(m.store.getVault().mindmaps[0]!.root, 'a')!.folded).toBe(true)
+    expect(m.bus.undoDepth()).toBe(1)
+
+    // 再开启全部折叠：只剩根节点
+    fireEvent.click(m.view.getByTestId('mindmap-fold-all'))
+    expect(m.view.container.querySelectorAll('[data-mindmap-node]')).toHaveLength(1)
+
+    // 点击根节点 +N 徽标 → 退出全部折叠（不给 root 写入 folded=true），分支 a 保持单个折叠
+    fireEvent.click(m.view.container.querySelector('[data-mindmap-foldtoggle="root1"]')!)
+    expect(m.view.getByTestId('mindmap-fold-all').textContent).toBe('全部折叠')
+    expect(m.bus.undoDepth()).toBe(1)
+    expect(findNode(m.store.getVault().mindmaps[0]!.root, 'root1')!.folded).toBe(false)
+    expect(findNode(m.store.getVault().mindmaps[0]!.root, 'a')!.folded).toBe(true)
+    expect(m.view.container.querySelector('[data-mindmap-node="a"]')).toBeTruthy()
+    expect(m.view.container.querySelector('[data-mindmap-node="b"]')).toBeTruthy()
+    expect(m.view.container.querySelector('[data-mindmap-node="a1"]')).toBeNull()
   })
 
   it('滚轮：Ctrl+滚轮经 applyWheel 消费并 preventDefault；普通滚轮平移；零增量不消费', () => {
