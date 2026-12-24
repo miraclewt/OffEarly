@@ -20,8 +20,8 @@
 // 坐标序列化统一收 1 位小数（T43 交接裁决）：模型里的 y 居中值带 0.5，路径与矩形都要过这一道。
 
 import { MINDMAP_FIT_PADDING } from '../controllers/mindmapViewport'
-import { MINDMAP_FONT_SIZE } from '../domain/mindmapModel'
-import type { MindMapModel } from '../domain/mindmapModel'
+import { MINDMAP_FONT_SIZE, mindMapLayoutScale, mindMapLineCenters } from '../domain/mindmapModel'
+import type { MindMapModel, MindMapNodeView } from '../domain/mindmapModel'
 import {
   GANTT_LABEL_FILL,
   GANTT_LABEL_ON_PROGRESS_FILL,
@@ -236,17 +236,9 @@ export function buildMindMapSvgMarkup(model: MindMapModel, options: MindMapSvgOp
     group.appendChild(rect)
 
     // 标签：SVG 的 dominant-baseline 没有跨渲染器保证（GanttExporter 同注释），
-    // 基线取中心 + 字号的视觉修正量（13px → +4，与甘特行标签同一写法）。
-    const label = svgEl('text', {
-      'data-mindmap-label': node.id,
-      x: round(node.x + node.width / 2),
-      y: round(node.y + node.height / 2 + 4),
-      'font-size': MINDMAP_FONT_SIZE,
-      'text-anchor': 'middle',
-      fill: paint.label,
-    })
-    label.textContent = node.text
-    group.appendChild(label)
+    // 基线取行中心 + 字号的视觉修正量（13px → +4，与甘特行标签同一写法）。
+    // 多行按模型折好的 lines 逐行落 tspan，全文都在，不再丢成省略号。
+    group.appendChild(labelElement(node, paint.label))
 
     // 折叠徽标：节点右缘小圆 + `+N`（与 MindMapCanvas 同结构，色走字面量）
     if (node.folded && node.hasChildren) {
@@ -280,6 +272,31 @@ export function buildMindMapSvgMarkup(model: MindMapModel, options: MindMapSvgOp
 
   const markup = `${XML_PROLOG}${new XMLSerializer().serializeToString(root)}`
   return { markup, width: win.pixelWidth, height: win.pixelHeight }
+}
+
+function labelElement(node: MindMapNodeView, fill: string): SVGElement {
+  const scale = mindMapLayoutScale(node)
+  const centers = mindMapLineCenters(node)
+  const nudge = 4 * scale
+  const anchorX = round(node.x + node.width / 2)
+  const label = svgEl('text', {
+    'data-mindmap-label': node.id,
+    x: anchorX,
+    y: round((centers[0] ?? node.y + node.height / 2) + nudge),
+    'font-size': round(MINDMAP_FONT_SIZE * scale),
+    'text-anchor': 'middle',
+    fill,
+  })
+  const lines = node.lines.length > 0 ? node.lines : [node.text]
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = svgEl('tspan', {
+      x: anchorX,
+      y: round((centers[index] ?? node.y + node.height / 2) + nudge),
+    })
+    line.textContent = lines[index] ?? ''
+    label.appendChild(line)
+  }
+  return label
 }
 
 /** Windows / POSIX 都不能用的路径字符统一收敛为 "-"：图名直接做下载文件名。 */

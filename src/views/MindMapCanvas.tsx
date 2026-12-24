@@ -20,7 +20,7 @@
 
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 
-import { MINDMAP_FONT_SIZE } from '../domain/mindmapModel'
+import { MINDMAP_FONT_SIZE, mindMapLineCenters } from '../domain/mindmapModel'
 import { currentUiScale } from '../styles/scale'
 import type { MindMapModel, MindMapNodeView } from '../domain/mindmapModel'
 
@@ -39,7 +39,7 @@ const BADGE_RADIUS = 7
 const BADGE_FONT_SIZE = 10
 
 export interface MindMapCanvasProps {
-  /** buildMindMapModel 的投影结果；nodes 的 text 已截断，直接渲染 */
+  /** buildMindMapModel 的投影结果；nodes.lines 已按封顶宽折行，直接渲染 */
   model: MindMapModel
   /** 视口平移（screen = content * zoom + pan 中的加项），屏幕像素 */
   panX: number
@@ -182,15 +182,21 @@ export function MindMapCanvas(props: MindMapCanvasProps) {
               {node.id === editingId ? null : (
                 <text
                   data-mindmap-label={node.id}
-                  x={node.x + node.width / 2}
-                  y={centerY(node)}
                   fontSize={MINDMAP_FONT_SIZE * currentUiScale()}
                   textAnchor="middle"
-                  dominantBaseline="central"
                   pointerEvents="none"
                   style={{ fill: paint.label }}
                 >
-                  {node.text}
+                  {mindMapLineCenters(node).map((lineY, index) => (
+                    <tspan
+                      key={index}
+                      x={node.x + node.width / 2}
+                      y={lineY}
+                      dominantBaseline="central"
+                    >
+                      {node.lines[index] ?? ''}
+                    </tspan>
+                  ))}
                 </text>
               )}
               {node.hasChildren && (node.folded || onToggleFold !== undefined) ? (

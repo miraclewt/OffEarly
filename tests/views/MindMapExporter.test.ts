@@ -219,6 +219,17 @@ describe('buildMindMapSvgMarkup', () => {
     }
   })
 
+  it('超宽标签按行导出全文，不带省略号', () => {
+    const longText = '标'.repeat(60)
+    const model = buildMindMapModel(map('m-long', '长', node('root', longText)))
+    const { markup } = buildMindMapSvgMarkup(model, { range: 'full' })
+    const doc = new DOMParser().parseFromString(markup, 'image/svg+xml')
+    const label = doc.querySelector('[data-mindmap-label="root"]')
+    expect(label?.textContent).toBe(longText)
+    expect(label?.querySelectorAll('tspan').length).toBe(model.nodes[0]!.lines.length)
+    expect(markup).not.toContain('…')
+  })
+
   it('折叠徽标 +N 文本出现在产物里', () => {
     const { markup } = buildMindMapSvgMarkup(BASE_MODEL, { range: 'full' })
     expect(markup).toContain('+2')

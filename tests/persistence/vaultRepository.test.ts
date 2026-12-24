@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { APP_VERSION } from '../../src/appVersion'
 import { migrate } from '../../src/domain/schema'
 import type { Vault } from '../../src/domain/types'
 import * as fsReal from '../../src/persistence/fsAdapter'
@@ -162,7 +163,7 @@ describe('create', () => {
     expect(vault.schemaVersion).toBe(1)
     expect(vault.revision).toBe(0)
     expect(vault.vaultId).toMatch(/^[A-Za-z0-9_-]{21}$/)
-    expect(vault.appVersion).toContain('OffEarly')
+    expect(vault.appVersion).toBe(APP_VERSION)
     expect(vault.topics).toEqual([])
     expect(vault.tasks).toEqual([])
     expect(vault.settings.calendar.workdays).toEqual([1, 2, 3, 4, 5])

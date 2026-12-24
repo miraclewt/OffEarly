@@ -8,6 +8,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { APP_VERSION } from '../../src/appVersion'
 import { createCommandBus } from '../../src/domain/commandBus'
 import { createVaultStore } from '../../src/domain/store'
 import type { Vault, WorkCalendar } from '../../src/domain/types'
@@ -258,7 +259,9 @@ describe('SettingsPanel · 关于', () => {
     const about = screen.getByTestId('settings-about')
     expect(within(about).getByText('vault-fixture')).toBeDefined()
     expect(within(about).getByText('3')).toBeDefined()
-    expect(within(about).getByText('OffEarly 0.1.0')).toBeDefined()
+    // 夹具库仍是建库时的 OffEarly 0.1.0；关于页必须显示当前程序版本
+    expect(within(about).getByText(APP_VERSION)).toBeDefined()
+    expect(within(about).queryByText('OffEarly 0.1.0')).toBeNull()
     expect(screen.getByTestId('settings-counts').textContent).toBe('0 个任务 · 0 个话题 · 0 个里程碑')
   })
 })

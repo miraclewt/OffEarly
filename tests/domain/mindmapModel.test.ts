@@ -4,6 +4,7 @@ import {
   buildMindMapModel,
   MINDMAP_FONT_SIZE,
   MINDMAP_H_GAP,
+  MINDMAP_LINE_HEIGHT,
   MINDMAP_MAX_TEXT_WIDTH,
   MINDMAP_MIN_NODE_WIDTH,
   MINDMAP_NODE_HEIGHT,
@@ -72,16 +73,35 @@ describe('buildMindMapModel：xmind 逻辑图·向右布局（纯函数）', () 
     )
   })
 
-  it('节点宽 = clamp(截断文本估算宽 + 24, MIN, MAX)；text 即截断后的文本', () => {
+  it('节点宽 = clamp(最长行估算宽 + 24, MIN, MAX)；超宽换行且原文不丢', () => {
     const short = buildMindMapModel(map(node('r', 'AB'))).nodes[0]!
     expect(short.text).toBe('AB')
+    expect(short.lines).toEqual(['AB'])
+    expect(short.height).toBe(MINDMAP_NODE_HEIGHT)
     expect(short.width).toBe(MINDMAP_MIN_NODE_WIDTH) // 2×0.55×13 + 24 = 38.3 → 抬到 56
 
     const longText = '标'.repeat(60) // 60×13 = 780 > 320 - 24
     const long = buildMindMapModel(map(node('r', longText))).nodes[0]!
-    expect(long.text).toBe(`${'标'.repeat(21)}…`) // 预算 283 只放得下 21 字，补省略号
-    expect(long.width).toBe(310) // (21 + 1)×13 + 24
+    // 内宽 296：22×13 = 286 放得下，23×13 = 299 溢出 → 22 + 22 + 16
+    expect(long.text).toBe(longText)
+    expect(long.lines).toEqual(['标'.repeat(22), '标'.repeat(22), '标'.repeat(16)])
+    expect(long.lines.join('')).toBe(longText)
+    expect(long.text.includes('…')).toBe(false)
+    expect(long.width).toBe(310) // 22×13 + 24
     expect(long.width).toBeLessThanOrEqual(MINDMAP_MAX_TEXT_WIDTH)
+    expect(long.height).toBe(MINDMAP_NODE_HEIGHT + 2 * MINDMAP_LINE_HEIGHT)
+  })
+
+  it('显式换行保留空行；多行节点把下一个兄弟往下推', () => {
+    const wrapped = buildMindMapModel(map(node('r', '甲\n\n乙'))).nodes[0]!
+    expect(wrapped.lines).toEqual(['甲', '', '乙'])
+    expect(wrapped.height).toBe(MINDMAP_NODE_HEIGHT + 2 * MINDMAP_LINE_HEIGHT)
+
+    const longText = '标'.repeat(60)
+    const m = buildMindMapModel(map(node('r', '中心', [node('a', longText), node('b', '乙')])))
+    const [a, b] = [pick(m, 'a'), pick(m, 'b')]
+    expect(b.y - a.y).toBe(a.height + MINDMAP_V_GAP)
+    expect(a.height).toBeGreaterThan(MINDMAP_NODE_HEIGHT)
   })
 
   it('opts.foldAll：有子节点一律按折叠渲染（含根），数据原样不动', () => {

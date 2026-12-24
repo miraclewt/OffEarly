@@ -13,9 +13,10 @@
 //     Tab 加子 / Enter 加同级（根 no-op）/ Delete·Backspace 删（根 no-op）/ F2·双击编辑 /
 //     Space 折叠 / Escape 退编辑再按清选中 / 方向键树游走。游走只改选中态，不写库；
 //     写入一律走 T42 apply*，vault 用事件时刻的 prop。
-//   · 就地编辑：HTML overlay <input>（不进 foreignObject），绝对定位在画布表面容器内，
-//     screen = content * zoom + pan 与 viewport 契约一致；预填 vault 树里的**未截断**原文
-//     （模型 text 已截断），提交 applyRenameNode(原始 trim 输入)；Enter/blur 提交、Esc 取消。
+//   · 就地编辑：HTML overlay <textarea>（不进 foreignObject），绝对定位在画布表面容器内，
+//     screen = content * zoom + pan 与 viewport 契约一致；预填 vault 树里的原文，
+//     超宽在节点宽度内换行（与模型 lines 同一封顶宽）；提交 applyRenameNode(原始 trim 输入)；
+//     Enter/blur 提交、Esc 取消。
 //   · 指针/滚轮：空白拖拽 pointerdown→panBy 增量（pointer capture，jsdom 缺实现则 typeof 守卫）；
 //     wheel 照 GanttCanvas 用 ref + addEventListener(passive:false) 注册，仅当 applyWheel
 //     真正消费才 preventDefault。
@@ -75,7 +76,7 @@ import {
   applyRenameNode,
   applyToggleFold,
 } from '../controllers/mindmapActions'
-import { buildMindMapModel, MINDMAP_FONT_SIZE } from '../domain/mindmapModel'
+import { buildMindMapModel, MINDMAP_FONT_SIZE, MINDMAP_LINE_HEIGHT, MINDMAP_NODE_HEIGHT } from '../domain/mindmapModel'
 import { findNode, findParent, isDescendant } from '../domain/mindmapTree'
 import type { CommandBus } from '../domain/commandBus'
 import type { Vault } from '../domain/types'
@@ -709,7 +710,7 @@ export function MindMapView(props: MindMapViewProps): ReactElement {
   }, [viewport, selectedMap?.id])
 
   // 编辑输入自动聚焦并全选（进编辑即覆盖重写，与 xmind 手感一致）。
-  const inputRef = useRef<HTMLInputElement | null>(null)
+  const inputRef = useRef<HTMLTextAreaElement | null>(null)
   useEffect(() => {
     const element = inputRef.current
     if (element === null) return
@@ -735,7 +736,7 @@ export function MindMapView(props: MindMapViewProps): ReactElement {
     if (findNode(selectedMap.root, editingNodeId) !== null) setEditing(null)
   }, [editingNodeId, editingView, selectedMap, setEditing])
 
-  // 预填走 vault 数据树里的未截断原文（模型 text 已被 MINDMAP_MAX_TEXT_WIDTH 截断）。
+  // 预填走 vault 数据树里的原文（模型 text 与之一致；超宽由布局折行，编辑框按同一宽度换行）。
   const editingRawText =
     editingNodeId === null || selectedMap === null
       ? ''
@@ -1007,15 +1008,15 @@ export function MindMapView(props: MindMapViewProps): ReactElement {
               onEdit={startEdit}
             />
             {editingView === null ? null : (
-              <input
+              <textarea
                 // key：同一节点二次进编辑也要重挂，defaultValue 才会重新读原文
                 key={editingView.id}
                 ref={inputRef}
-                type="text"
                 data-testid="mindmap-input"
                 data-mindmap-input={editingView.id}
                 aria-label={t('mindmap.renameNode')}
                 defaultValue={editingRawText}
+                rows={Math.max(1, editingView.lines.length)}
                 // 与 <g transform="translate(pan) scale(zoom)"> 同一投影：screen = content*zoom + pan
                 style={{
                   position: 'absolute',
@@ -1023,12 +1024,16 @@ export function MindMapView(props: MindMapViewProps): ReactElement {
                   top: editingView.y * zoom + state.panY,
                   width: editingView.width * zoom,
                   height: editingView.height * zoom,
-                  // 缩到 12px 以下就钳住并 overflow hidden——「块可见」降级，xmind 同款
+                  // 缩到 12px 以下就钳住——「块可见」降级，xmind 同款。换行行距跟布局同一套。
                   fontSize: Math.max(12, MINDMAP_FONT_SIZE * uiScale * zoom),
-                  overflow: 'hidden',
+                  lineHeight: `${MINDMAP_LINE_HEIGHT * uiScale * zoom}px`,
+                  overflow: 'auto',
+                  resize: 'none',
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-all',
                   boxSizing: 'border-box',
                   margin: 0,
-                  padding: px('0 4px'),
+                  padding: `${((MINDMAP_NODE_HEIGHT - MINDMAP_LINE_HEIGHT) / 2) * uiScale * zoom}px ${4 * uiScale * zoom}px`,
                   color: TEXT,
                   background: 'var(--oe-surface)',
                   border: '1px solid var(--oe-accent-deep)',
@@ -1050,7 +1055,8 @@ export function MindMapView(props: MindMapViewProps): ReactElement {
                   // IME：组词期间的 Enter 是上屏候选词，绝不提交——isComposing 标志 +
                   // compositionstart/end 驱动的 ref 双保险（React 19 synthetic 不透传 isComposing）
                   if (event.nativeEvent.isComposing || composingRef.current) return
-                  if (event.key === 'Enter') {
+                  // Shift+Enter 在节点内换行；单独的 Enter 仍是提交（xmind 键位）
+                  if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault()
                     event.stopPropagation() // 别让 Enter 再触到根容器的「加同级」
                     finishEditing(true, event.currentTarget.value)

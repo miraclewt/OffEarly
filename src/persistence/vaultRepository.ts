@@ -10,6 +10,7 @@
 import { nanoid } from 'nanoid'
 import { ZodError } from 'zod'
 
+import { APP_VERSION } from '../appVersion'
 import { CURRENT_SCHEMA_VERSION } from '../domain/types'
 import type { Vault } from '../domain/types'
 import { VaultSchema, VaultValidationError, migrate, needsMigration } from '../domain/schema'
@@ -158,7 +159,7 @@ export function createNewVault(now: Date = new Date()): Vault {
   return VaultSchema.parse({
     schemaVersion: CURRENT_SCHEMA_VERSION,
     vaultId: nanoid(),
-    appVersion: 'OffEarly 0.9.4',
+    appVersion: APP_VERSION,
     revision: 0,
     updatedAt: now.toISOString(),
     topics: [],

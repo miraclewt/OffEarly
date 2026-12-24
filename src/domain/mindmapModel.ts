@@ -11,9 +11,9 @@
 //   ② 可见性由「渲染折叠」决定：node.folded 或 opts.foldAll 命中即按叶子排布，子树留在数据里
 //      （opts 只做显示态，视图层的「全部折叠」因此无需写命令）；命中节点的 hiddenCount =
 //      这次折叠真正藏掉的后代数（见 hiddenUnder）。
-//   ③ 节点的 text 已是截断后的文本，视图直接渲染，不再自行截断。
+//   ③ 节点的 text 是原文（不截断）。超出封顶宽的部分按行折进 lines，视图与导出只画 lines。
 
-import { estimateGanttLabelWidth, truncateGanttLabel } from '../controllers/ganttViewport'
+import { estimateGanttLabelWidth } from '../controllers/ganttViewport'
 import { countHidden } from './mindmapTree'
 import type { MindMap, MindNode } from './types'
 
@@ -25,17 +25,24 @@ export const MINDMAP_H_GAP = 48
 export const MINDMAP_V_GAP = 14
 /** 空/极短文本也要能点得中，节点宽度有下限。 */
 export const MINDMAP_MIN_NODE_WIDTH = 56
-/** 节点宽度封顶，同时也是标签的截断预算上限（留 PADDING 给内边距）。 */
+/** 节点宽度封顶；更长的文本在这个宽度里换行，不再截成省略号。 */
 export const MINDMAP_MAX_TEXT_WIDTH = 320
-/** 标签字号：估算、截断、渲染三处共用同一个字号，宽度才复算得回来。 */
+/** 标签字号：估算、换行、渲染三处共用同一个字号，宽度才复算得回来。 */
 export const MINDMAP_FONT_SIZE = 13
-/** 节点左右内边距合计：截断预算 = 封顶宽 - PADDING，节点宽 = 文本估算 + PADDING。 */
+/**
+ * 第二行起每加一行增加的高度（内容坐标）。
+ * 单行仍是 MINDMAP_NODE_HEIGHT，避免短标签的盒子变高。
+ */
+export const MINDMAP_LINE_HEIGHT = 18
+/** 节点左右内边距合计：换行预算 = 封顶宽 - PADDING，节点宽 = 最长行估算 + PADDING。 */
 const MINDMAP_NODE_PADDING = 24
 
 export interface MindMapNodeView {
   id: string
-  /** 截断后的文本，视图原样渲染 */
+  /** 原文，不截断。视图按 lines 绘制，title / 编辑预填用这份全文。 */
   text: string
+  /** 按封顶宽折好的行。单行节点也是长度为 1 的数组；空文本是 ['']。 */
+  lines: string[]
   depth: number
   parentId: string | null
   /** 内容坐标，x/y 为左上角 */
@@ -90,7 +97,6 @@ export function buildMindMapModel(map: MindMap, opts?: MindMapLayoutOptions): Mi
   const foldAll = opts?.foldAll === true
   // T40：布局常量全部乘这一个系数，视图只读模型，不会出现「字大了框没大」
   const s = opts?.uiScale && opts.uiScale > 0 ? opts.uiScale : 1
-  const rowHeight = MINDMAP_NODE_HEIGHT * s
   const vGap = MINDMAP_V_GAP * s
   const hGap = MINDMAP_H_GAP * s
   const nodes: MindMapNodeView[] = []
@@ -105,16 +111,17 @@ export function buildMindMapModel(map: MindMap, opts?: MindMapLayoutOptions): Mi
     return node.folded || (foldAll && node.children.length > 0)
   }
 
-  /** 趟 1：子树像素高。折叠/叶子 = 行高；展开父 = max(行高, Σ子树高 + 间距)。 */
+  /** 趟 1：子树像素高。折叠/叶子 = 自身盒高（换行会高于一行）；展开父 = max(自身盒高, Σ子高 + 间距)。 */
   function measure(node: MindNode): number {
+    const own = layoutLabel(node.text, s).height
     const children = visibleChildren(node)
-    if (children.length === 0) return rowHeight
+    if (children.length === 0) return own
     let height = vGap * (children.length - 1)
     for (const child of children) height += measure(child)
-    return Math.max(rowHeight, height)
+    return Math.max(own, height)
   }
 
-  /** 趟 2：深度优先落子。先按 left 起排可见子列，再让自身在子列的垂直中心上居中。 */
+  /** 趟 2：深度优先落子。子列在父的占位槽里垂直居中，父盒子同样在这槽里居中。 */
   function place(
     node: MindNode,
     left: number,
@@ -122,11 +129,19 @@ export function buildMindMapModel(map: MindMap, opts?: MindMapLayoutOptions): Mi
     depth: number,
     parentId: string | null,
   ): PlacedNode {
-    const width = nodeWidth(node.text, s)
-    const childLeft = left + width + hGap
+    const box = layoutLabel(node.text, s)
+    const kids = visibleChildren(node)
+    let childrenSpan = 0
+    if (kids.length > 0) {
+      childrenSpan = vGap * (kids.length - 1)
+      for (const child of kids) childrenSpan += measure(child)
+    }
+    // 占位槽至少包住自身（多行节点比子列还高时，子列下移到槽的中部，而不是把父画出槽外）
+    const slot = Math.max(box.height, kids.length === 0 ? box.height : childrenSpan)
+    const childLeft = left + box.width + hGap
     const children: PlacedNode[] = []
-    let cursorTop = top
-    for (const child of visibleChildren(node)) {
+    let cursorTop = top + (kids.length === 0 ? 0 : (slot - childrenSpan) / 2)
+    for (const child of kids) {
       // 子树占位高 = measure(child)：place 只会在其中居中，不会越出这段高度。
       // 这里会重走一遍子树（O(n·depth)）：导图规模下够用，且不加可变缓存以保持纯函数可复算。
       const childHeight = measure(child)
@@ -134,21 +149,19 @@ export function buildMindMapModel(map: MindMap, opts?: MindMapLayoutOptions): Mi
       cursorTop += childHeight + vGap
     }
     const folded = isFoldedForLayout(node)
-    // 折叠与叶子一样只占一行（落在 top 上）；展开父取子列中心
-    const occupiedHeight =
-      children.length === 0 ? rowHeight : cursorTop - top - vGap
-    const y = top + (occupiedHeight - rowHeight) / 2
+    const y = top + (slot - box.height) / 2
 
     return {
       view: {
         id: node.id,
-        text: truncatedText(node.text, s),
+        text: node.text,
+        lines: box.lines,
         depth,
         parentId,
         x: left,
         y,
-        width,
-        height: rowHeight,
+        width: box.width,
+        height: box.height,
         folded,
         hiddenCount: folded ? hiddenUnder(node) : 0,
         hasChildren: node.children.length > 0,
@@ -197,19 +210,73 @@ function hiddenUnder(node: MindNode): number {
   return countHidden(node.folded ? node : { ...node, folded: true })
 }
 
-/** 标签截断 + 节点宽：clamp(估算(截断文本) + 内边距, 下限, 封顶)。text 即模型里渲染的那份。 */
-function truncatedText(text: string, s = 1): string {
-  return truncateGanttLabel(
-    text,
-    (MINDMAP_MAX_TEXT_WIDTH - MINDMAP_NODE_PADDING) * s,
-    MINDMAP_FONT_SIZE * s,
-  )
+interface LabelBox {
+  lines: string[]
+  width: number
+  height: number
 }
 
-function nodeWidth(text: string, s = 1): number {
-  const estimate =
-    estimateGanttLabelWidth(truncatedText(text, s), MINDMAP_FONT_SIZE * s) + MINDMAP_NODE_PADDING * s
-  return Math.min(MINDMAP_MAX_TEXT_WIDTH * s, Math.max(MINDMAP_MIN_NODE_WIDTH * s, estimate))
+/**
+ * 在封顶宽里把原文折成行，并给出盒子尺寸。
+ * 单行：宽 = clamp(估算 + 内边距, 下限, 封顶)，高 = 行高。
+ * 多行：宽取最长行，高 = 行高 + (行数 - 1) × 行距。字符一个不丢。
+ */
+function layoutLabel(text: string, s = 1): LabelBox {
+  const fontSize = MINDMAP_FONT_SIZE * s
+  const maxInner = (MINDMAP_MAX_TEXT_WIDTH - MINDMAP_NODE_PADDING) * s
+  const lines = wrapMindMapLabel(text, maxInner, fontSize)
+  let longest = 0
+  for (const line of lines) longest = Math.max(longest, estimateGanttLabelWidth(line, fontSize))
+  const estimate = longest + MINDMAP_NODE_PADDING * s
+  return {
+    lines,
+    width: Math.min(MINDMAP_MAX_TEXT_WIDTH * s, Math.max(MINDMAP_MIN_NODE_WIDTH * s, estimate)),
+    height: (MINDMAP_NODE_HEIGHT + Math.max(0, lines.length - 1) * MINDMAP_LINE_HEIGHT) * s,
+  }
+}
+
+/** 按可用宽度硬换行。`\n` 先断开；超宽再逐字折。空串得到 ['']。 */
+function wrapMindMapLabel(text: string, maxWidthPx: number, fontSize: number): string[] {
+  const lines: string[] = []
+  for (const paragraph of text.split(/\r?\n/)) {
+    if (paragraph === '') {
+      lines.push('')
+      continue
+    }
+    let current = ''
+    for (const ch of paragraph) {
+      const next = current + ch
+      if (current !== '' && estimateGanttLabelWidth(next, fontSize) > maxWidthPx + 1e-9) {
+        lines.push(current)
+        current = ch
+      } else {
+        current = next
+      }
+    }
+    lines.push(current)
+  }
+  return lines.length === 0 ? [''] : lines
+}
+
+/**
+ * 每一行标签的垂直中心（内容坐标）。
+ * 单行取盒子中心，与改换行之前的锚点相同；多行把整块文字在盒子里居中。
+ */
+export function mindMapLineCenters(node: Pick<MindMapNodeView, 'y' | 'height' | 'lines'>): number[] {
+  const count = Math.max(1, node.lines.length)
+  if (count === 1) return [node.y + node.height / 2]
+  const unscaled = MINDMAP_NODE_HEIGHT + (count - 1) * MINDMAP_LINE_HEIGHT
+  const lineHeight = (node.height / unscaled) * MINDMAP_LINE_HEIGHT
+  const block = count * lineHeight
+  const first = node.y + (node.height - block) / 2 + lineHeight / 2
+  return Array.from({ length: count }, (_, index) => first + index * lineHeight)
+}
+
+/** 从盒子反推布局尺度，导出器据此放大字号（视图构建模型时乘过 uiScale）。 */
+export function mindMapLayoutScale(node: Pick<MindMapNodeView, 'height' | 'lines'>): number {
+  const count = Math.max(1, node.lines.length)
+  const unscaled = MINDMAP_NODE_HEIGHT + (count - 1) * MINDMAP_LINE_HEIGHT
+  return unscaled === 0 ? 1 : node.height / unscaled
 }
 
 /** 父右缘中点 → 子左缘中点，控制点取两端 x 中线的水平方向（xmind 曲线手感）。 */

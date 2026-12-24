@@ -16,6 +16,7 @@ import { useEffect, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useStore } from 'zustand'
 
+import { APP_VERSION } from '../appVersion'
 import {
   WEEK_ORDER,
   addCalendarDate,
@@ -298,7 +299,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const aboutRows: readonly { label: string; value: ReactNode }[] = [
     { label: t('settingsPanel.aboutVault'), value: vault.vaultId },
     { label: t('settingsPanel.aboutRevision'), value: String(vault.revision) },
-    { label: t('settingsPanel.aboutVersion'), value: vault.appVersion },
+    // 库里的 appVersion 是建库时写下的，旧库不会跟着升级。关于页展示正在运行的程序版本。
+    { label: t('settingsPanel.aboutVersion'), value: APP_VERSION },
   ]
 
   return (

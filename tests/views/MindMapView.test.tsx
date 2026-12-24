@@ -443,9 +443,13 @@ describe('T46-2 · 就地编辑 overlay（HTML 绝对定位 + IME 守卫）', ()
     }))
     const model = buildMindMapModel(longTree)
     const viewA = model.nodes.find((n) => n.id === 'a')!
-    expect(viewA.text).not.toBe(RAW) // sanity：模型里的文本已截断，overlay 必须回填原文
+    // 超宽换行，原文整段留在模型里（不再截成省略号）；overlay 预填的就是这份全文
+    expect(viewA.text).toBe(RAW)
+    expect(viewA.lines.length).toBeGreaterThan(1)
+    expect(viewA.lines.join('')).toBe(RAW)
 
     const m = mountT46([longTree])
+    expect(m.nodeEl('a').querySelector('[data-mindmap-label]')?.textContent).toBe(RAW)
     fireEvent.doubleClick(m.nodeEl('a'))
     const input = m.view.getByTestId('mindmap-input') as HTMLInputElement
     expect(input.value).toBe(RAW)
