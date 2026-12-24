@@ -25,7 +25,8 @@ export const zh = {
     connectHint: 'OffEarly 的数据全部保存在你选定的文件夹里：vault.json 是你的数据库，assets/ 存放图片，.backup/ 存放快照。',
     connectButton: '选择文件夹',
     permissionTitle: '需要重新授权',
-    permissionHint: '浏览器已记住你的数据文件夹，但写入权限需要一次点击确认。',
+    permissionHint:
+      '浏览器已记住你的数据文件夹。点下面的按钮确认写入权限；系统对话框里请选「每次访问都允许」，之后打开会直接进入。',
     permissionButton: '授权并继续',
     // 记住的目录打不开 / 不想再授权时，也必须有路换一个文件夹
     useAnotherFolder: '改用其他文件夹',

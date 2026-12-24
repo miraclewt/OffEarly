@@ -20,7 +20,7 @@ export const en: Record<MsgKey, string> = {
   'startup.connectButton': 'Choose folder',
   'startup.permissionTitle': 'Permission needed',
   'startup.permissionHint':
-    'The browser remembers your data folder, but write access needs one click to confirm.',
+    'The browser remembers your data folder. Click the button to confirm write access; in the system dialog choose “Allow on every visit” so the next launch opens directly.',
   'startup.permissionButton': 'Grant access and continue',
   'startup.useAnotherFolder': 'Use another folder',
   'startup.createTitle': 'Create a new vault here?',

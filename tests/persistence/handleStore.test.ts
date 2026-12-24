@@ -104,15 +104,45 @@ describe('verifyPermission', () => {
     expect(handle.requestPermission.mock.calls[0]?.[0]).toEqual({ mode: 'readwrite' });
   });
 
-  it('requestIfDenied=false 时不打扰用户，直接返回 false', async () => {
+  it('requestIfDenied=false 且授权确实不在时不弹窗，直接返回 false', async () => {
     const dir = makeDir('vault');
+    const denied = Object.assign(new Error('no access'), { name: 'NotAllowedError' });
     const handle = Object.assign(dir, {
       queryPermission: vi.fn(async () => 'prompt' as const),
-      requestPermission: vi.fn(async () => 'granted' as const),
+      requestPermission: vi.fn(async () => 'prompt' as const),
+      getFileHandle: vi.fn(async () => {
+        throw denied;
+      }),
     });
 
     await expect(verifyPermission(handle, false)).resolves.toBe(false);
-    expect(handle.requestPermission).not.toHaveBeenCalled();
+    expect(handle.requestPermission).toHaveBeenCalledTimes(1);
+  });
+
+  it('queryPermission 仍是 prompt，但持久授权还在时不再要求用户点击', async () => {
+    const dir = makeDir('vault');
+    const handle = Object.assign(dir, {
+      queryPermission: vi.fn(async () => 'prompt' as const),
+      requestPermission: vi.fn(async (_opts: { mode: 'read' | 'readwrite' }) => 'granted' as const),
+    });
+
+    await expect(verifyPermission(handle, false)).resolves.toBe(true);
+    expect(handle.requestPermission).toHaveBeenCalledTimes(1);
+    expect(handle.requestPermission.mock.calls[0]?.[0]).toEqual({ mode: 'readwrite' });
+  });
+
+  it('权限接口抛错但目录实际可写时视为已授权，并清掉探测文件', async () => {
+    const dir = makeDir('vault', { dirs: [makeDir('.backup')] });
+    const handle = Object.assign(dir, {
+      queryPermission: vi.fn(async () => 'prompt' as const),
+      requestPermission: vi.fn(async () => {
+        throw Object.assign(new Error('User activation is required'), { name: 'SecurityError' });
+      }),
+    });
+
+    await expect(verifyPermission(handle, false)).resolves.toBe(true);
+    expect(dir.files.has('.offearly-perm')).toBe(false);
+    expect(dir.dirs.get('.backup')?.files.has('.offearly-perm')).toBe(false);
   });
 
   it('用户拒绝授权后返回 false', async () => {

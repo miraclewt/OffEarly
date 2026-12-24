@@ -102,12 +102,101 @@ export const handleStore: DirHandleStore = createHandleStore(indexedDbBackend);
 
 type PermissionHandle = Pick<VaultDirHandle, 'queryPermission' | 'requestPermission'>;
 
+const READWRITE = { mode: 'readwrite' } as const;
+/** 写探测文件。优先放进 `.backup/`，避免在库根目录留下垃圾。 */
+const PROBE_FILE = '.offearly-perm';
+
+function userActivationActive(): boolean {
+  try {
+    return navigator.userActivation?.isActive === true;
+  } catch {
+    return false;
+  }
+}
+
+function errorName(e: unknown): string {
+  return typeof e === 'object' && e !== null && 'name' in e ? String(e.name) : '';
+}
+
+/**
+ * 句柄从 IndexedDB 恢复之后，Chromium 经常让 `queryPermission({mode:'readwrite'})`
+ * 仍返回 `prompt`，即便这次会话的授权还在，或用户已经选过「每次访问都允许」。
+ * 这时直接挡在「授权并继续」上，就是已授权却反复要授权。
+ *
+ * `requestPermission` 在授权其实还在时不会弹窗，直接返回 `granted`
+ * （没有用户手势且真要弹窗时，它抛 SecurityError，而不是静默弹框）。
+ * 再退一步：权限还在时，对目录的一次写入会成功，同样不必再点一次。
+ */
 export async function verifyPermission(
   handle: PermissionHandle,
   requestIfDenied: boolean,
 ): Promise<boolean> {
-  const opts = { mode: 'readwrite' } as const;
-  if ((await handle.queryPermission(opts)) === 'granted') return true;
-  if (!requestIfDenied) return false;
-  return (await handle.requestPermission(opts)) === 'granted';
+  if (await queryGranted(handle)) return true;
+
+  const activation = userActivationActive();
+  // 静默检查遇到「正在发生的用户手势」时不能调用 requestPermission：
+  // 那会在用户没点「授权并继续」的情况下直接弹出系统框。
+  const mayRequest = requestIfDenied || !activation;
+  if (mayRequest) {
+    const state = await requestState(handle);
+    if (state === 'granted') return true;
+    if (state === 'denied') return false;
+  }
+
+  if (!activation && (await probeWriteGranted(handle))) return true;
+  return false;
+}
+
+async function queryGranted(handle: PermissionHandle): Promise<boolean> {
+  try {
+    const first = await handle.queryPermission(READWRITE);
+    if (first === 'granted') return true;
+    // 刚从 IndexedDB 取出时，第一次查询可能是过期的 prompt，紧接着再查一次才是 granted。
+    if (first !== 'prompt') return false;
+    return (await handle.queryPermission(READWRITE)) === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+async function requestState(handle: PermissionHandle): Promise<PermissionState | null> {
+  try {
+    return await handle.requestPermission(READWRITE);
+  } catch {
+    return null;
+  }
+}
+
+async function probeWriteGranted(handle: PermissionHandle): Promise<boolean> {
+  const dir = handle as Partial<FileSystemDirectoryHandle>;
+  if (typeof dir.getFileHandle !== 'function') return false;
+
+  let parent: FileSystemDirectoryHandle = dir as FileSystemDirectoryHandle;
+  if (typeof dir.getDirectoryHandle === 'function') {
+    try {
+      parent = await dir.getDirectoryHandle('.backup');
+    } catch (e) {
+      if (errorName(e) === 'NotAllowedError' || errorName(e) === 'SecurityError') return false;
+    }
+  }
+
+  let created = false;
+  try {
+    const file = await parent.getFileHandle(PROBE_FILE, { create: true });
+    created = true;
+    const writable = await file.createWritable();
+    await writable.write('1');
+    await writable.close();
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (created) {
+      try {
+        await parent.removeEntry(PROBE_FILE);
+      } catch {
+        // 探测文件留在 .backup 里也比把已授权的用户挡在门外强。
+      }
+    }
+  }
 }
